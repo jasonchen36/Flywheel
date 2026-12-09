@@ -31,9 +31,20 @@ JUNK_PATTERNS = [
 ]
 
 
+_FABRICATED_EXPLICIT_COMMENT = re.compile(r"^[)\].,]")
+
+
+def is_fabricated_explicit(row: dict) -> bool:
+    """Detect numbered-list prompts ('1) Sure...', '2. first step') misparsed as explicit ratings."""
+    if row.get("source") != "explicit":
+        return False
+    comment = str(row.get("comment") or "").lstrip()
+    return bool(comment and _FABRICATED_EXPLICIT_COMMENT.match(comment))
+
+
 def is_junk(row: dict) -> bool:
     if row.get("source") == "explicit":
-        return False  # never drop human scores
+        return is_fabricated_explicit(row)
     # Null-rating rows starve measure_effectiveness after_n (2026-07-13: 70 nulls)
     if row.get("rating") is None:
         return True

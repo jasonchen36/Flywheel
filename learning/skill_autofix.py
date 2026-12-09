@@ -743,6 +743,19 @@ def _apply_guardrail(
         return None, f"deferred /{skill} — skill mutation unavailable: {exc}"
 
 
+def _record_ledger_edit(ledger: dict[str, Any], record: dict[str, Any], today: str) -> None:
+    edits = ledger.setdefault("edits", [])
+    for prev_ed in edits:
+        if (
+            isinstance(prev_ed, dict)
+            and prev_ed.get("skill") == record.get("skill")
+            and prev_ed.get("status") == "active"
+        ):
+            prev_ed["status"] = "superseded"
+            prev_ed["superseded_at"] = today
+    edits.append(record)
+
+
 def propose_new(
     ledger: dict[str, Any],
     entries: list[Any],
@@ -814,7 +827,7 @@ def propose_new(
             baseline_n=len(sessions),
         )
         if record is not None:
-            ledger.setdefault("edits", []).append(record)
+            _record_ledger_edit(ledger, record, today)
         changes.append(outcome)
     return candidates
 

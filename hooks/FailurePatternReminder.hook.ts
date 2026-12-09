@@ -211,7 +211,8 @@ async function main() {
   try {
     const decoder = new TextDecoder();
     const reader = Bun.stdin.stream().getReader();
-    const timeout = new Promise<void>(r => setTimeout(r, 500));
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>(r => { timerId = setTimeout(r, 500); });
     const read = (async () => {
       while (true) {
         const { done, value } = await reader.read();
@@ -220,6 +221,7 @@ async function main() {
       }
     })();
     await Promise.race([read, timeout]);
+    if (timerId !== undefined) clearTimeout(timerId);
   } catch {}
 
   // Parse the hook payload; branch on event type.
@@ -291,17 +293,26 @@ async function main() {
   //      exit without injecting (injection → prompt → injection loop).
   //   3) Cooldown: bound injection rate so any retry loop can't hammer turns.
   const SELF_MARKER = 'FAILURE PATTERN REMINDER';
-  const COOLDOWN_MS = 30_000;
-  const LAST_INJECTED = join(PAI_DIR, 'MEMORY', 'STATE', 'failure_reminder_last_injected');
+  const REFRESH_TURNS = 15;
+  const GATE_STATE = join(PAI_DIR, 'MEMORY', 'STATE', 'failure_reminder_session_gate.json');
+  const sessionId = String(payload?.session_id || 'default');
   if (!prompt.trim()) process.exit(0);
   if (prompt.includes(SELF_MARKER)) process.exit(0);
   try {
-    const now = Date.now();
-    if (existsSync(LAST_INJECTED)) {
-      const last = parseInt(readFileSync(LAST_INJECTED, 'utf-8'), 10) || 0;
-      if (now - last < COOLDOWN_MS) process.exit(0);
+    let st: Record<string, { turn: number }> = {};
+    if (existsSync(GATE_STATE)) {
+      st = JSON.parse(readFileSync(GATE_STATE, 'utf-8')) || {};
     }
-    writeFileSync(LAST_INJECTED, String(now));
+    const prev = st[sessionId]?.turn ?? 0;
+    const cur = prev + 1;
+    const keys = Object.keys(st);
+    if (keys.length > 40) {
+      for (const k of keys.slice(0, keys.length - 40)) delete st[k];
+    }
+    st[sessionId] = { turn: cur };
+    writeFileSync(GATE_STATE, JSON.stringify(st), 'utf-8');
+    // Inject on turn 1 of a session and every REFRESH_TURNS (compaction backstop)
+    if (cur > 1 && (cur - 1) % REFRESH_TURNS !== 0) process.exit(0);
   } catch {}
 
   // Relevance layer: lessons whose keywords match THIS task, re-ranked by
@@ -335,6 +346,19 @@ async function main() {
   }
 
   const lines: string[] = ['⛔ FAILURE PATTERN REMINDER — check these before responding:'];
+
+  // Chronic failure session-priming checklist (proactive pre-flight prompt injection)
+  try {
+    const chronicPath = join(PAI_DIR, 'MEMORY', 'LEARNING', 'DIAGNOSTICS', 'chronic_failures_latest.md');
+    if (existsSync(chronicPath)) {
+      const content = readFileSync(chronicPath, 'utf-8');
+      const match = content.match(/## Session-priming checklist \(inject at prompt time\)\s*\n([\s\S]*?)(?=\n##|\n\n\n|$)/);
+      if (match && match[1].trim()) {
+        lines.push('CHRONIC FAILURE PRE-FLIGHT CHECKLIST (Must satisfy before responding):');
+        match[1].trim().split('\n').filter(Boolean).forEach(l => lines.push(`  ${l.trim()}`));
+      }
+    }
+  } catch {}
 
   if (graphBlock) {
     lines.push('Graph memory (mandatory before ≥2 research tools):');

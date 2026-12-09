@@ -44,12 +44,28 @@ def enqueue_pending(path: Path, candidates: Iterable[ReviewRecord]) -> list[Revi
     prepared = [dict(candidate) for candidate in candidates]
     with exclusive_lock(path):
         records = load_reviews(path)
+        today_d = datetime.now(timezone.utc).date()
         active = {
             key
             for record in records
             if record.get("status") in _ACTIVE_STATUSES
             if (key := review_key(record)) is not None
         }
+        for record in records:
+            if record.get("status") not in {"approved", "rejected", "auto-escalated"}:
+                continue
+            key = review_key(record)
+            if key is None:
+                continue
+            if key[1] == "lesson_dedup":
+                active.add(key)  # merged or rejected dedup pair is permanent
+                continue
+            stamp_s = str(record.get("reviewed_at") or record.get("detected_at") or "")[:10]
+            try:
+                if (today_d - date.fromisoformat(stamp_s)).days < 14:
+                    active.add(key)  # 14d cooldown prevents SessionEnd re-queue churn
+            except ValueError:
+                pass
         added: list[ReviewRecord] = []
         for candidate in prepared:
             key = review_key(candidate)

@@ -41,6 +41,43 @@
           {
             "type": "command",
             "command": "${HOME}/.claude/hooks/SecurityValidator.hook.ts"
+          },
+          {
+            "type": "command",
+            "command": "${HOME}/.claude/hooks/CommitVerificationGate.hook.ts"
+          },
+          {
+            "type": "command",
+            "command": "bash ${HOME}/.claude/hooks/PRRequestChangesGate.hook.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${HOME}/.claude/hooks/SlopEscapeHatchGuard.hook.ts"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${HOME}/.claude/hooks/LoopDetector.hook.ts"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${HOME}/.claude/hooks/LoopDetector.hook.ts"
           }
         ]
       }

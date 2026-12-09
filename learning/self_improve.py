@@ -885,18 +885,27 @@ def _call_llm_gemini(
         or os.environ.get("VERTEX_AI_LOCATION")
         or "global"
     )
+    http_kwargs: dict = {"timeout": 30_000}
+    base_url = (
+        os.environ.get("GOOGLE_VERTEX_BASE_URL")
+        or os.environ.get("ANTHROPIC_VERTEX_BASE_URL")
+        or ""
+    ).rstrip("/")
+    if base_url:
+        http_kwargs["base_url"] = base_url
     client = genai.Client(
         vertexai=True,
         project=project,
         location=location,
-        http_options=types.HttpOptions(timeout=20_000),
+        http_options=types.HttpOptions(**http_kwargs),
     )
-    # thinking_budget=0 keeps flash cheap (no hidden thinking tokens).
+    # thinking_budget=0 keeps flash cheap; Gemini 4 models reject thinking_budget (400).
     cfg_kwargs: dict = {
         "max_output_tokens": max(max_tokens, 64),
         "temperature": 0,
-        "thinking_config": types.ThinkingConfig(thinking_budget=0),
     }
+    if "flash" in m.lower() and not m.lower().startswith("gemini-4"):
+        cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
     if system:
         cfg_kwargs["system_instruction"] = system
     resp = client.models.generate_content(
@@ -1340,6 +1349,14 @@ def write_lesson_file(
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,99}", pattern):
         print(f"[validation-error] Invalid lesson pattern identifier: {pattern!r}")
         return None
+    merged_path = HARNESS_HOME / "MEMORY/STATE/merged_lessons.json"
+    if merged_path.exists():
+        try:
+            merged_map = json.loads(merged_path.read_text())
+            if isinstance(merged_map, dict) and pattern in merged_map:
+                return None
+        except (OSError, json.JSONDecodeError):
+            pass
     if not examples:
         print(f"[validation-error] No evidence rows for lesson '{pattern}'")
         return None

@@ -78,6 +78,35 @@ def test_enqueue_pending_preserves_existing_and_deduplicates_active_keys(tmp_pat
     assert enqueue_pending(path, [_candidate("beta", "lesson_evolve")]) == []
 
 
+def test_enqueue_pending_enforces_dedup_permanence_and_14d_cooldown(tmp_path: Path):
+    from state_io import rewrite_jsonl
+
+    path = tmp_path / "reviews.jsonl"
+    today = datetime.now(timezone.utc).date()
+    recent = (today - timedelta(days=3)).isoformat()
+    old = (today - timedelta(days=20)).isoformat()
+    rewrite_jsonl(
+        path,
+        [
+            {"pattern": "pair_a", "source": "lesson_dedup", "status": "approved", "reviewed_at": old},
+            {"pattern": "recent_pat", "source": "base", "status": "rejected", "reviewed_at": recent},
+            {"pattern": "old_pat", "source": "base", "status": "approved", "reviewed_at": old},
+            {"pattern": "bad_stamp", "source": "base", "status": "auto-escalated", "reviewed_at": "not-a-date"},
+            {"pattern": "", "source": "base", "status": "approved", "reviewed_at": recent},
+        ],
+    )
+    added = enqueue_pending(
+        path,
+        [
+            _candidate("pair_a", "lesson_dedup"),
+            _candidate("recent_pat", "base"),
+            _candidate("old_pat", "base"),
+            _candidate("bad_stamp", "base"),
+        ],
+    )
+    assert [row["pattern"] for row in added] == ["old_pat", "bad_stamp"]
+
+
 def test_concurrent_enqueue_preserves_unique_records_and_deduplicates_same_key(tmp_path: Path):
     path = tmp_path / "reviews.jsonl"
     context = multiprocessing.get_context("fork")

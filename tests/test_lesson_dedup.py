@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -18,16 +19,19 @@ def _configure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Pat
     diagnostics = tmp_path / "diagnostics"
     review = tmp_path / "signals" / "reviews.jsonl"
     backups = tmp_path / "state" / "backups"
+    merged_reg = tmp_path / "state" / "merged_lessons.json"
     lessons.mkdir()
     monkeypatch.setattr(lesson_dedup, "MEMORY_DIR", lessons)
     monkeypatch.setattr(lesson_dedup, "DIAGNOSTICS", diagnostics)
     monkeypatch.setattr(lesson_dedup, "REVIEW_FILE", review)
     monkeypatch.setattr(lesson_dedup, "BACKUP_DIR", backups)
+    monkeypatch.setattr(lesson_dedup, "MERGED_LESSONS_FILE", merged_reg)
     return {
         "lessons": lessons,
         "diagnostics": diagnostics,
         "review": review,
         "backups": backups,
+        "merged_reg": merged_reg,
     }
 
 
@@ -184,3 +188,23 @@ def test_merge_legacy_survivor_without_occurrence_counter(
     assert "occurrence_count" not in survivor.read_text()
     assert "Merged from lesson_autogen_loser.md" in survivor.read_text()
     assert not loser.exists()
+
+    merged_reg = paths["merged_reg"]
+    assert json.loads(merged_reg.read_text())["loser"] == {
+        "into": "survivor",
+        "merged_at": "2026-09-05",
+    }
+
+    # Corrupt merged_lessons.json is safely overwritten on next merge
+    merged_reg.write_text("{bad-json")
+    loser2 = _lesson(paths["lessons"], "loser_two", "Another proof.", count=1)
+    assert lesson_dedup.merge_lessons("survivor", "loser_two", "2026-09-06") is True
+    assert not loser2.exists()
+    assert "loser_two" in json.loads(merged_reg.read_text())
+
+    # Non-dict merged_lessons.json is safely replaced
+    merged_reg.write_text("[]")
+    loser3 = _lesson(paths["lessons"], "loser_three", "Third proof.", count=1)
+    assert lesson_dedup.merge_lessons("survivor", "loser_three", "2026-09-06") is True
+    assert not loser3.exists()
+    assert "loser_three" in json.loads(merged_reg.read_text())

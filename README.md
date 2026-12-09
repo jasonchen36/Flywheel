@@ -15,12 +15,17 @@ This is the **employer-agnostic core**: ratings → lessons → effectiveness �
 | **SessionEnd Loop** | Mines failures, updates lessons, measures effectiveness, autofixes skills, promotes enforcement |
 | **Flywheel Brake & Expiry** | Classifies rules (`compensation`, `boundary`, `context`), revalidates on model upgrades, prunes unearned rules via `lesson_retire.py` |
 | **Rationale-Aware Evolution** | `lesson_evolve.py` mutates flat/regressed rules into structured `Rule \| Rationale \| Applicability` instructions |
-| **EnforcementGate (Stop Hook)** | Hard deterministic stop hook that blocks unverified completion claims and weak paper traces |
+| **EnforcementGate (Stop Hook)** | Hard deterministic stop hook that blocks unverified completion claims and weak paper traces (supports Claude Code & Grok Build transcripts, draft-approval exemption, and bounded Stop retries) |
+| **CommitVerificationGate** | Pre-commit gate (`observe\|enforce\|off`) with verification stamping, rule-tampering detection, flaky-test `sleep()` / `.skip()` blocking, and a 2-block session circuit breaker (`tools/verification-harness-report.ts`) |
+| **SlopEscapeHatchGuard** | Pre-edit guard blocking newly added blanket linter/type suppressions and unticketed deferred-work comments in source files |
+| **LoopDetector** | `PostToolUse` + `PostToolUseFailure` detector for repeated tool calls, `a-b-a-b` oscillation, failing-tool hammering, and serial single-file read chains |
+| **PRRequestChangesGate** | Pre-review Bash guard restricting `REQUEST_CHANGES` to PRs with `>= 1` active approval and routing findings to `COMMENT` otherwise |
+| **Escalation Ladder** | `escalation_ladder.py` advances regressed patterns from lesson -> ACE quality boost -> enforcement `block` -> human review queue |
 | **Held-Out Side-Effect Check** | `held_out_regression.py` ensures fixing pattern $A$ does not silently regress unrelated pattern $B$ |
 | **Precondition Enumeration** | Enforces explicit precondition enumeration before action execution (2.83x gain over generic CoT) |
 | **Deterministic Controls** | Wraps mutating operations in hard code checks and tool wrappers rather than prose system prompts |
 | **Independent Observer Verification** | Stop hooks and verification loops use independent, specialized tools (linters, AST checks, schema dry-runs) |
-| **Jev-as-a-Judge (System One)** | Fast, typed semantic decision evaluator (`learning/jev_judge.py`) using TypeSafe Jev (`Noul`, `Choice`, `Score`) with 913x lower variance, 0.44s latency, and $0.00035/call |
+| **System One Judge (Drex Max v1.1 / Jev)** | Fast, calibrated multimodal System One evaluator (`learning/jev_judge.py`) supporting Nace Drex Max v1.1 (`drex-max-v1.1`, up to 8 images, 262K context) and TypeSafe Jev (`jev-*`) |
 | **$pass^k$ Reliability Benchmark** | Evaluates multi-step agent success across all $k$ attempts ($pass^k$) rather than $pass@k$ |
 | **RatingCapture** | Explicit 1–10 + optional implicit sentiment → `ratings.jsonl` |
 | **Human Policy Ratification** | `review_queue.py` gates candidate rules so a human approves input policy once before hard enforcement |
