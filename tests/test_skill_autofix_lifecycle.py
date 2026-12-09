@@ -424,6 +424,20 @@ def test_suite_gate_fails_closed_and_accepts_valid_states(
     assert allowed is True and "90.0%" in message
 
 
+def test_record_ledger_edit_supersedes_prior_active_edit_for_same_skill() -> None:
+    prior = _active_edit(skill="deploy")
+    other = _active_edit(skill="other_skill")
+    confirmed = {**_active_edit(skill="deploy"), "status": "confirmed"}
+    ledger: dict = {"edits": [prior, other, confirmed, "non-dict"], "log": []}
+    new_rec = _active_edit(skill="deploy")
+    skill_autofix._record_ledger_edit(ledger, new_rec, "2026-12-09")
+    assert prior["status"] == "superseded"
+    assert prior["superseded_at"] == "2026-12-09"
+    assert other["status"] == "active"
+    assert confirmed["status"] == "confirmed"
+    assert ledger["edits"][-1] is new_rec
+
+
 def test_suite_gate_handles_execution_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

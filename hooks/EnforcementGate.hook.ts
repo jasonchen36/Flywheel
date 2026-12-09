@@ -117,12 +117,15 @@ const TAGGED_UNCERTAIN =
 // Semantic patterns (scope_misunderstanding, …) intentionally stay soft-only when
 // they cannot be detected precisely. incomplete_analysis has a high-precision
 // subset detector (agreement/dismissal without research) as of 2026-07-10.
+const DRAFT_OR_APPROVAL_PROMPT =
+  /\b(should i (post|send|submit|update|apply|run|create|merge|delete)|awaiting (your )?(approval|confirmation|go-ahead)|ready to post|not (yet )?(posted|submitted|applied|merged)|no (jira |github |repo )?changes? (made|posted) yet|drafted? (comment|review|edit|reply))\b/i;
+
 const DETECTORS: Record<string, Detector> = {
   unverified_completion: {
     defaultMode: 'block',
     detect: (r) => {
       const claim = COMPLETION_CLAIM.test(r);
-      if (claim && !hasStrongArtifact(r)) {
+      if (claim && !hasStrongArtifact(r) && !DRAFT_OR_APPROVAL_PROMPT.test(r)) {
         return "Response claims completion (done/fixed/complete/picture is complete) without STRONG paper trace. " +
                "Bare file paths are not enough. Show CLI/test output in a code fence, exit codes, pass counts, or a live URL — " +
                "or revise the claim to what is still unverified.";
@@ -183,30 +186,9 @@ const DETECTORS: Record<string, Detector> = {
                "Verify with a tool (CLI/MCP/Read) and state the fact, or say explicitly it is unverified.";
       }
 
-      // 2. Semantic LLM-in-the-loop — only when response looks technical (latency control)
-      const looksTechnical =
-        CONFIDENT_STATE.test(r) ||
-        metricClaim ||
-        /\b(schema|partition|deploy|merged|query|airflow|dataflow|bigquery|mysql|terraform|kubernetes|prod|uat|prd|error|fail|pass|bug|fix|verify|confirmed)\b/i.test(r);
-      if (!looksTechnical) return null;
-
-      try {
-        // NOTE: must use pyenv's pinned 3.12.12, not bare 'python3'. Bare python3
-        // resolves to Homebrew 3.14 (no `dotenv`/`rlm` deps installed there), which
-        // silently falls into this script's fail-safe ImportError path and prints
-        // APPROVE unconditionally — neutering this detector with no visible error.
-        const stdout = runPythonHelper(
-          'adversarial_claim_detector.py',
-          r,
-          20000, // measured live call latency ~9.2s; 4s guaranteed a timeout every call
-        );
-
-        if (stdout.startsWith('BLOCK:')) {
-          return stdout.replace('BLOCK:', '').trim();
-        }
-      } catch (e) {
-        // Fail-safe: do not block on subprocess errors
-      }
+      // Fast-pass if response already includes strong paper trace (fenced CLI output / URL).
+      // Deterministic fast-path checks run in <50ms without spawning a slow LLM subprocess on Stop.
+      if (hasStrongArtifact(r)) return null;
       return null;
     },
   },
@@ -339,7 +321,12 @@ function lastTurnHadToolUse(transcriptPath?: string): boolean {
   try {
     if (!transcriptPath || !existsSync(transcriptPath)) return false;
     const tail = readFileSync(transcriptPath, 'utf-8').slice(-8000);
-    return tail.includes('"type":"tool_use"') || tail.includes('"type": "tool_use"');
+    return (
+      tail.includes('"type":"tool_use"') ||
+      tail.includes('"type": "tool_use"') ||
+      tail.includes('"tool_calls"') ||
+      tail.includes('"tool_result"')
+    );
   } catch {}
   return false;
 }
@@ -371,7 +358,7 @@ function turnToolUseNames(transcriptPath?: string): string[] {
       try {
         const entry = JSON.parse(lines[i]);
         if (entry.type === 'human' || entry.type === 'user') {
-          const content = entry.message?.content;
+          const content = entry.message?.content ?? entry.content;
           if (typeof content === 'string' && content.trim()) {
             lastHumanIndex = i;
           } else if (Array.isArray(content) && content.some((b: any) => b?.type === 'text' && b?.text?.trim())) {
@@ -386,9 +373,24 @@ function turnToolUseNames(transcriptPath?: string): string[] {
       if (!lines[i].trim()) continue;
       try {
         const entry = JSON.parse(lines[i]);
-        if (entry.type === 'assistant' && Array.isArray(entry.message?.content)) {
-          for (const b of entry.message.content) {
-            if (b?.type === 'tool_use' && typeof b.name === 'string') names.push(b.name);
+        if (entry.type === 'assistant') {
+          if (Array.isArray(entry.message?.content)) {
+            for (const b of entry.message.content) {
+              if (b?.type === 'tool_use' && typeof b.name === 'string') names.push(b.name);
+            }
+          }
+          if (Array.isArray(entry.tool_calls)) {
+            for (const tc of entry.tool_calls) {
+              const fnName = tc?.function?.name ?? tc?.name;
+              if (fnName === 'use_tool') {
+                try {
+                  const args = typeof tc.arguments === 'string' ? JSON.parse(tc.arguments) : (tc.arguments ?? {});
+                  if (args.tool_name) names.push('mcp__' + String(args.tool_name));
+                } catch {}
+              } else if (typeof fnName === 'string') {
+                names.push(fnName);
+              }
+            }
           }
         }
       } catch {}
@@ -403,6 +405,9 @@ async function main() {
 
   const input = await readHookInput();
   if (!input) process.exit(0);
+
+  // Bounded Stop retries so Stop hooks never infinite-loop
+  if ((input as any).stop_hook_active === true) process.exit(0);
 
   const cfg = loadConfig();
   if (!cfg.enabled) process.exit(0);

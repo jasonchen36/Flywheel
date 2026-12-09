@@ -58,8 +58,9 @@ echo "Installing Flywheel → $HARNESS_HOME"
 
 mkdir -p "$LEARNING" "$STATE" "$LEARNING/SIGNALS" "$LEARNING/DIAGNOSTICS" \
   "$LEARNING/FAILURES" "$HARNESS_HOME/MEMORY/lessons" \
+  "$HARNESS_HOME/MEMORY/OBSERVABILITY" \
   "$HARNESS_HOME/meeting-summaries" "$HOOKS" "$HOOKS/lib" \
-  "$HARNESS_HOME/runtime" "$HARNESS_HOME/commands" "$HARNESS_HOME/skills"
+  "$HARNESS_HOME/tools" "$HARNESS_HOME/runtime" "$HARNESS_HOME/commands" "$HARNESS_HOME/skills"
 
 # Python loop
 copy_tree "$ROOT/learning" "$LEARNING" "__pycache__"
@@ -84,17 +85,24 @@ fi
 copy_tree "$ROOT/runtime" "$HARNESS_HOME/runtime"
 
 # Hooks (backup if present)
-for f in "$ROOT/hooks"/*.ts; do
+for f in "$ROOT/hooks"/*.ts "$ROOT/hooks"/*.sh; do
+  [ -f "$f" ] || continue
   base=$(basename "$f")
   dest="$HOOKS/$base"
   if [ -f "$dest" ]; then
     cp "$dest" "$dest.bak.$(date +%Y%m%d%H%M%S).$$" 2>/dev/null || true
   fi
   cp "$f" "$dest"
+  if [[ "$base" == *.sh ]]; then
+    chmod +x "$dest"
+  fi
 done
 if [ -d "$ROOT/hooks/lib" ]; then
   mkdir -p "$HOOKS/lib"
   cp "$ROOT/hooks/lib"/* "$HOOKS/lib/" 2>/dev/null || true
+fi
+if [ -d "$ROOT/tools" ]; then
+  copy_tree "$ROOT/tools" "$HARNESS_HOME/tools"
 fi
 
 # Hook runtime dependencies are isolated under hooks/node_modules.

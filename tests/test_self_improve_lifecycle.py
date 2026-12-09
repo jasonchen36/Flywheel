@@ -487,6 +487,79 @@ def test_call_llm_handles_signal_limitations_timeouts_and_empty_providers(
     assert self_improve.call_llm("prompt") is None
 
 
+def test_write_lesson_respects_merged_lessons_tombstone_and_gemini_base_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _configure(tmp_path, monkeypatch)
+    monkeypatch.setattr(self_improve, "HARNESS_HOME", paths["harness"])
+    merged_path = paths["harness"] / "MEMORY" / "STATE" / "merged_lessons.json"
+    merged_path.parent.mkdir(parents=True, exist_ok=True)
+    merged_path.write_text(json.dumps({"merged_pat": {"into": "survivor", "merged_at": "2026-12-09"}}))
+
+    assert self_improve.write_lesson_file("merged_pat", "Rule.", [_entry()], paths["lessons"]) is None
+
+    # Corrupt merged_lessons.json falls through safely and writes the lesson
+    merged_path.write_text("{corrupt")
+    written = self_improve.write_lesson_file("fresh_pat", "Rule.", [_entry()], paths["lessons"], dry_run=True)
+    assert written is not None
+
+    # Non-dict merged_lessons.json also falls through safely
+    merged_path.write_text("[]")
+    written2 = self_improve.write_lesson_file("fresh_pat_two", "Rule.", [_entry()], paths["lessons"], dry_run=True)
+    assert written2 is not None
+
+    # _call_llm_gemini honors GOOGLE_VERTEX_BASE_URL and skips thinking_config on gemini-4*
+    captured: dict[str, object] = {}
+
+    class _FakeHttpOptions:
+        def __init__(self, **kwargs: object) -> None:
+            captured["http_options"] = kwargs
+
+    class _FakeThinkingConfig:
+        def __init__(self, **kwargs: object) -> None:
+            captured["thinking_config"] = kwargs
+
+    class _FakeGenCfg:
+        def __init__(self, **kwargs: object) -> None:
+            captured["gen_cfg"] = kwargs
+
+    class _FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            captured["client_kwargs"] = kwargs
+            self.models = self
+
+        def generate_content(self, **_kwargs: object) -> object:
+            return type("Resp", (), {"text": "ok"})()
+
+    fake_types = type(
+        "types",
+        (),
+        {
+            "HttpOptions": _FakeHttpOptions,
+            "ThinkingConfig": _FakeThinkingConfig,
+            "GenerateContentConfig": _FakeGenCfg,
+        },
+    )
+    fake_genai = type("genai", (), {"Client": _FakeClient, "types": fake_types})
+    fake_google = type("google", (), {"genai": fake_genai})
+    monkeypatch.setitem(sys.modules, "google", fake_google)
+    monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("PAI_BACKGROUND_LLM_PROJECT", "demo-proj")
+    monkeypatch.setenv("GOOGLE_VERTEX_BASE_URL", "https://proxy.example.test/")
+
+    assert self_improve._call_llm_gemini("hi", model="gemini-4-flash") == "ok"
+    assert captured["http_options"] == {"timeout": 30_000, "base_url": "https://proxy.example.test"}
+    assert "thinking_config" not in captured["gen_cfg"]  # type: ignore[operator]
+
+    monkeypatch.delenv("GOOGLE_VERTEX_BASE_URL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_VERTEX_BASE_URL", raising=False)
+    assert self_improve._call_llm_gemini("hi", model="gemini-3.8-flash") == "ok"
+    assert captured["http_options"] == {"timeout": 30_000}
+    assert "thinking_config" in captured["gen_cfg"]  # type: ignore[operator]
+
+
+
 def test_provider_adapter_optional_fields_and_empty_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

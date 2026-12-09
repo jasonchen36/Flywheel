@@ -576,7 +576,12 @@ async function main(): Promise<void> {
       }
     }, 200);
 
-    await Promise.race([readLoop, new Promise<void>(r => setTimeout(r, 200))]);
+    let raceTimer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      readLoop,
+      new Promise<void>(r => { raceTimer = setTimeout(r, 200); }),
+    ]);
+    if (raceTimer !== undefined) clearTimeout(raceTimer);
     clearTimeout(timeout);
 
     if (!raw.trim()) {

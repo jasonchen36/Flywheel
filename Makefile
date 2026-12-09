@@ -23,7 +23,7 @@ coverage-foundations:
 		tests/test_ace_lifecycle.py tests/test_agent_rollouts.py \
 		tests/test_agent_rollouts_lifecycle.py tests/test_self_harness.py \
 		tests/test_consolidate_memory.py tests/test_chronic_failures.py \
-		tests/test_intent_how_audit.py \
+		tests/test_intent_how_audit.py tests/test_escalation_ladder.py \
 		--cov=state_io --cov=review_store --cov=harness_config --cov=surface_gate \
 		--cov=ratings_hygiene --cov=enforcement_promotion --cov=summary_ingest \
 		--cov=lesson_dedup --cov=pattern_promotion --cov=judge_outcomes \
@@ -32,7 +32,7 @@ coverage-foundations:
 		--cov=skill_autofix --cov=skill_burnin \
 		--cov=ace_reflector --cov=ace_playbook --cov=agent_rollouts \
 		--cov=self_harness --cov=consolidate_memory --cov=chronic_failures \
-		--cov=intent_how_audit \
+		--cov=intent_how_audit --cov=escalation_ladder \
 		--cov-branch --cov-fail-under=100 -q
 
 lint:
@@ -42,6 +42,7 @@ lint:
 
 hooks:
 	bun run check:hooks
+	bun build tools/*.ts --outdir /tmp/flywheel-ts-build --target=bun
 
 security:
 	bandit -q -r learning -ll

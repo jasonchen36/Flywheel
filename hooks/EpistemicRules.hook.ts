@@ -21,11 +21,13 @@ Append [RULES I BROKE] if violated.`;
 // Drain stdin (required by Claude Code hooks protocol)
 try {
   const reader = Bun.stdin.stream().getReader();
-  const timeout = new Promise<void>(r => setTimeout(r, 300));
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>(r => { timerId = setTimeout(r, 300); });
   await Promise.race([
     (async () => { while (!(await reader.read()).done) {} })(),
     timeout,
   ]);
+  if (timerId !== undefined) clearTimeout(timerId);
 } catch {}
 
 process.stdout.write(JSON.stringify({

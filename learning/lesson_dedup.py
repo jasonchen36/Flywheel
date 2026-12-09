@@ -39,6 +39,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from datetime import datetime, timezone
 from itertools import combinations
@@ -51,6 +52,7 @@ MEMORY_DIR = HARNESS_HOME / "MEMORY/lessons"
 DIAGNOSTICS = HARNESS_HOME / "MEMORY/LEARNING/DIAGNOSTICS"
 REVIEW_FILE = HARNESS_HOME / "MEMORY/LEARNING/SIGNALS/pending_human_review.jsonl"
 BACKUP_DIR = HARNESS_HOME / "MEMORY/STATE/lesson_dedup_backups"
+MERGED_LESSONS_FILE = HARNESS_HOME / "MEMORY/STATE/merged_lessons.json"
 
 MERGE_THRESHOLD = 0.30   # Jaccard overlap on rule-body tokens
 STOPWORDS = {"this", "that", "with", "from", "have", "will", "your", "what", "when",
@@ -200,6 +202,19 @@ def backup_path(pattern: str, today: str) -> Path:
     return candidate
 
 
+def _record_merged_lesson(loser_pattern: str, survivor_pattern: str, today: str) -> None:
+    reg: dict[str, object] = {}
+    if MERGED_LESSONS_FILE.exists():
+        try:
+            loaded = json.loads(MERGED_LESSONS_FILE.read_text())
+            if isinstance(loaded, dict):
+                reg = loaded
+        except (OSError, json.JSONDecodeError):
+            reg = {}
+    reg[loser_pattern] = {"into": survivor_pattern, "merged_at": today}
+    atomic_write_text(MERGED_LESSONS_FILE, json.dumps(reg, indent=2, sort_keys=True) + "\n")
+
+
 def merge_lessons(survivor_pattern: str, loser_pattern: str, today: str) -> bool:
     """Approving a lesson_dedup record: fold loser's evidence bullets into survivor's
     frontmatter/evidence, backup + delete the loser file. Called by review_queue.py.
@@ -225,6 +240,7 @@ def merge_lessons(survivor_pattern: str, loser_pattern: str, today: str) -> bool
     marker = f"**Merged from lesson_autogen_{loser_pattern}.md ("
     if marker in survivor_txt:
         loser_path.unlink()
+        _record_merged_lesson(loser_pattern, survivor_pattern, today)
         print(f"Completed prior merge of lesson_autogen_{loser_pattern}.md; loser deleted.")
         return True
     m_count = re.search(r"^(\s*occurrence_count:\s*)(\d+)", survivor_txt, re.M)
@@ -238,6 +254,7 @@ def merge_lessons(survivor_pattern: str, loser_pattern: str, today: str) -> bool
     survivor_txt = survivor_txt.rstrip("\n") + merge_note + "\n"
     atomic_write_text(survivor_path, survivor_txt)
     loser_path.unlink()
+    _record_merged_lesson(loser_pattern, survivor_pattern, today)
     print(f"Merged lesson_autogen_{loser_pattern}.md into lesson_autogen_{survivor_pattern}.md "
           f"(backup: {backup}). Loser file deleted.")
     return True

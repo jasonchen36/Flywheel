@@ -34,7 +34,12 @@ def _clean(**extra: object) -> dict:
 
 
 def test_is_junk_preserves_explicit_scores_and_classifies_all_noise_shapes():
+    assert ratings_hygiene.is_fabricated_explicit({"source": "implicit", "comment": "1) list"}) is False
+    assert ratings_hygiene.is_fabricated_explicit({"source": "explicit", "comment": ") sure"}) is True
+    assert ratings_hygiene.is_fabricated_explicit({"source": "explicit", "comment": ". first item"}) is True
+    assert ratings_hygiene.is_fabricated_explicit({"source": "explicit", "comment": "good job"}) is False
     assert ratings_hygiene.is_junk({"source": "explicit", "rating": None}) is False
+    assert ratings_hygiene.is_junk({"source": "explicit", "rating": 1, "comment": ") numbered list"}) is True
     assert ratings_hygiene.is_junk({"source": "implicit", "rating": None}) is True
     assert ratings_hygiene.is_junk({"source": "implicit", "rating": 3, "response_preview": "short"}) is True
     assert ratings_hygiene.is_junk({"source": "implicit", "rating": 3, "confidence": 0, "response_preview": "INFERENCE_FAILED but padded beyond forty characters here"}) is True
